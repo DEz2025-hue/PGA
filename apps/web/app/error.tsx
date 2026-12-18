@@ -8,7 +8,7 @@ import { Icon } from '../components/icons';
 export default function ErrorPage({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   useEffect(() => {
     // Keep the technical detail for support/logs - never in the headline.
-    console.error('[votemax] page error', error);
+    console.error('[pga] page error', error);
   }, [error]);
 
   return (

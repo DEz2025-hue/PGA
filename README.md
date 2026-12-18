@@ -78,7 +78,7 @@ Railway env: `DATABASE_URL`, `NODE_ENV=production`, `WEB_ORIGIN`, `FRAUD_HASH_SA
 ```powershell
 npm install
 Copy-Item .env.example .env.local   # set DATABASE_URL etc.
-npm run db:migrate -w @votemax/api   # apply drizzle migrations
+npm run db:migrate -w @pga/api   # apply drizzle migrations
 npm run dev                         # api :4000 + web :3000
 ```
 

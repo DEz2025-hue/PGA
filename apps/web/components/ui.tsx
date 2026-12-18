@@ -111,7 +111,7 @@ export interface ToastData { message: string; kind: 'info' | 'error' | 'warning'
 export function errorToast(err: unknown, title?: string): ToastData {
   const f = friendlyFromUnknown(err);
   // The original text stays off the screen; support can find it in the browser console.
-  if (typeof console !== 'undefined') console.debug('[votemax]', f.code, f.technical);
+  if (typeof console !== 'undefined') console.debug('[pga]', f.code, f.technical);
   return {
     kind: f.severity === 'guidance' ? 'warning' : 'error',
     title: title ?? f.title, message: f.message, hint: f.hint,
