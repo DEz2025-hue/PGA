@@ -45,6 +45,25 @@ export async function verifyLoginCode(email: string, code: string): Promise<Sess
   return data as SessionData;
 }
 
+/** "Forgot password": the API emails a one-time reset link if the address has an account (same reply either way). */
+export async function requestPasswordReset(email: string): Promise<{ devLink?: string }> {
+  const data = await apiRequest(`${API}/auth/password/forgot`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...(await fraudHeaders()) },
+    body: JSON.stringify({ email }),
+  }) as { devLink?: string };
+  return { devLink: data.devLink };
+}
+
+/** Set a new password using the token from the emailed link. */
+export async function resetPassword(token: string, password: string): Promise<void> {
+  await apiRequest(`${API}/auth/password/reset`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...(await fraudHeaders()) },
+    body: JSON.stringify({ token, password }),
+  });
+}
+
 /** Persist the session exactly as the console pages expect it. */
 export function storeSession(data: SessionData): void {
   sessionStorage.setItem('votemax.session', data.token);

@@ -113,6 +113,13 @@
       "when": 1794863830295,
       "tag": "0015_staff_login_codes",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1797861446279,
+      "tag": "0016_password_resets",
+      "breakpoints": true
     }
   ]
 }

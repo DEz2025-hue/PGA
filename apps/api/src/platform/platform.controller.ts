@@ -465,6 +465,20 @@ export class AuthController {
     return guard(() => this.platform.verifyLogin(String(body.email ?? ''), String(body.code ?? '')));
   }
 
+  /** "Forgot password": emails a one-time reset link. Answers the same whether or not the address has an account. */
+  @Public()
+  @Post('password/forgot')
+  forgotPassword(@Body() body: { email: string }) {
+    return guard(() => this.platform.requestPasswordReset(String(body?.email ?? '')));
+  }
+
+  /** Set a new password with the link from the email. */
+  @Public()
+  @Post('password/reset')
+  resetPassword(@Body() body: { token: string; password: string }) {
+    return guard(() => this.platform.resetPassword(String(body?.token ?? ''), String(body?.password ?? '')));
+  }
+
   /** Resolve the caller's session to a principal - lets clients validate a stored token. */
   @Get('me')
   @UseGuards(SessionGuard)

@@ -655,6 +655,26 @@ export class PostgresStore implements PlatformStore {
     });
   }
 
+  async savePasswordReset(userId: string, tokenHash: string, expiresAt: number): Promise<void> {
+    await this.database.insert(schema.passwordResets).values({ userId, tokenHash, expiresAt: new Date(expiresAt) })
+      .onConflictDoUpdate({
+        target: schema.passwordResets.userId,
+        set: { tokenHash, expiresAt: new Date(expiresAt), createdAt: new Date() },
+      });
+  }
+
+  async consumePasswordReset(tokenHash: string): Promise<string | null> {
+    // One statement deletes the row and hands it back, so two requests can never both use the same link.
+    const [row] = await this.database.delete(schema.passwordResets)
+      .where(eq(schema.passwordResets.tokenHash, tokenHash))
+      .returning();
+    return row && row.expiresAt.getTime() >= Date.now() ? row.userId : null;
+  }
+
+  async setUserPassword(userId: string, passwordHash: string): Promise<void> {
+    await this.database.update(schema.users).set({ passwordHash }).where(eq(schema.users.id, userId));
+  }
+
   async createBallotSession(tokenHash: string, session: BallotSession): Promise<void> {
     await this.database.insert(schema.ballotSessions).values({
       tokenHash, voterRecordId: session.voterId, electionId: session.electionId,

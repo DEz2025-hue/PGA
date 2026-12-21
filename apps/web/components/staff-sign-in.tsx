@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useState } from 'react';
 import { Alert, Button, Field, Input } from './ui';
 import { requestLoginCode, verifyLoginCode, type SessionData } from '../lib/auth';
@@ -59,6 +60,7 @@ export function StaffSignInForm({ onSignedIn, notice, idPrefix = 'login' }: {
           <Field label="Email" htmlFor={`${idPrefix}-email`}><Input id={`${idPrefix}-email`} type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" required /></Field>
           <Field label="Password" htmlFor={`${idPrefix}-password`}><Input id={`${idPrefix}-password`} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required /></Field>
           <Button type="submit" variant="primary" size="lg" block disabled={busy || !email || !password}>{busy ? 'Checking…' : 'Continue'}</Button>
+          <p className="muted small" style={{ textAlign: 'center', marginBottom: 0 }}><Link href={`/forgot-password${email.trim() ? `?email=${encodeURIComponent(email.trim())}` : ''}`}>Forgot your password?</Link></p>
         </form>
       ) : (
         <form className="inline-form" onSubmit={(e) => { e.preventDefault(); void confirm(); }}>

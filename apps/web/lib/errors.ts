@@ -198,6 +198,10 @@ export function toFriendly(raw: string, status = 0): FriendlyError {
       return make(code, raw, 'guidance', 'Please wait a few minutes', 'There have been several unsuccessful sign-in attempts, so sign-in is paused briefly to protect the account.', 'Try again in about five minutes.');
     case 'WEAK_PASSWORD':
       return make(code, raw, 'guidance', 'Choose a longer password', 'Passwords need at least 12 characters.');
+    case 'RESET_INVALID':
+      return make(code, raw, 'guidance', "This link can't be used", 'It has expired, or it was already used. Each password link works once.', 'Ask for a new link from the sign-in page.');
+    case 'RATE_LIMITED':
+      return make(code, raw, 'guidance', 'Please wait a little', 'There have been several requests for this address in a short time.', 'Try again in about an hour.');
     case 'EMAIL_EXISTS':
       return make(code, raw, 'guidance', 'Email already in use', 'Someone already uses that email address.', 'Use a different email.');
 

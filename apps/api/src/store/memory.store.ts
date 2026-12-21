@@ -55,6 +55,7 @@ export class InMemoryStore implements PlatformStore {
   readonly certifications = new Map<string, Certification>();
   readonly otpChallenges = new Map<string, OtpChallenge & { key: string }>();
   readonly loginChallenges = new Map<string, LoginChallenge>();
+  readonly passwordResets = new Map<string, { tokenHash: string; expiresAt: number }>();
   readonly ballotSessions = new Map<string, BallotSession>();
   readonly electionKeys = new Map<string, Buffer>();
   readonly fraudSignals: FraudSignal[] = [];
@@ -115,6 +116,7 @@ export class InMemoryStore implements PlatformStore {
     this.approvals = this.approvals.filter((a) => a.userId !== id);
     for (const [hash, s] of this.sessions) if (s.userId === id) this.sessions.delete(hash);
     for (let i = this.assignments.length - 1; i >= 0; i--) if (this.assignments[i].userId === id) this.assignments.splice(i, 1);
+    this.passwordResets.delete(id);
     this.users.delete(id);
   }
 
@@ -385,6 +387,24 @@ export class InMemoryStore implements PlatformStore {
     if (challenge.codeHash !== codeHash) return 'invalid';
     this.loginChallenges.delete(userId);
     return 'ok';
+  }
+
+  async savePasswordReset(userId: string, tokenHash: string, expiresAt: number): Promise<void> {
+    this.passwordResets.set(userId, { tokenHash, expiresAt });
+  }
+
+  async consumePasswordReset(tokenHash: string): Promise<string | null> {
+    for (const [userId, row] of this.passwordResets) {
+      if (row.tokenHash !== tokenHash) continue;
+      this.passwordResets.delete(userId);
+      return row.expiresAt < Date.now() ? null : userId;
+    }
+    return null;
+  }
+
+  async setUserPassword(userId: string, passwordHash: string): Promise<void> {
+    const user = this.users.get(userId);
+    if (user) user.passwordHash = passwordHash;
   }
 
   async createBallotSession(tokenHash: string, session: BallotSession): Promise<void> {

@@ -271,6 +271,11 @@ export interface PlatformStore {
   upsertLoginChallenge(challenge: LoginChallenge): Promise<void>;
   getLoginChallenge(userId: string): Promise<LoginChallenge | null>;
   consumeLoginChallenge(userId: string, codeHash: string, maxAttempts: number): Promise<OtpVerifyResult>;
+  /** Password-reset links: one pending link per user (a new one replaces it), stored as a hash. */
+  savePasswordReset(userId: string, tokenHash: string, expiresAt: number): Promise<void>;
+  /** Single use: returns the user the link belongs to and deletes it, or null if unknown or expired. */
+  consumePasswordReset(tokenHash: string): Promise<string | null>;
+  setUserPassword(userId: string, passwordHash: string): Promise<void>;
   createBallotSession(tokenHash: string, session: BallotSession): Promise<void>;
   getBallotSession(tokenHash: string): Promise<BallotSession | null>;
   deleteBallotSession(tokenHash: string): Promise<void>;

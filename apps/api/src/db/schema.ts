@@ -432,3 +432,14 @@ export const loginChallenges = identitySchema.table('login_challenges', {
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   attempts: integer('attempts').notNull().default(0),
 });
+
+// Password-reset links (welcome email and "forgot password"): only a hash of the token is kept,
+// each link works once and expires, and a user has at most one pending link.
+export const passwordResets = identitySchema.table('password_resets', {
+  userId: uuid('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  tokenHash: text('token_hash').notNull().unique(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});

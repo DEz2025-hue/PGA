@@ -58,7 +58,9 @@ describe('voter notifications', () => {
     expect(done.sent).toBe(3); // N002 has only a phone -> reached by SMS, not skipped
     expect(done.skipped).toBe(0);
     expect(done.failed).toBe(0);
-    const outbox = (svc as unknown as { voterNotifier?: { outbox: { to: string; channel: string; text: string }[] } }).voterNotifier;
+    const notifier = (svc as unknown as { voterNotifier?: { outbox: { to: string; channel: string; subject: string; text: string }[] } }).voterNotifier;
+    // Account emails (the welcome message to the admin created in setup) share this outbox; only voter messages count here.
+    const outbox = notifier && { outbox: notifier.outbox.filter((m) => !/PGA account|Reset your PGA/.test(m.subject)) };
     expect(outbox?.outbox.length).toBe(3);
     expect(outbox?.outbox[0].text).toContain('/vote?org=notify-org&election=');
     expect(outbox?.outbox[0].text).toContain('N00');

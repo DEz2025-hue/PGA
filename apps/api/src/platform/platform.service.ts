@@ -30,7 +30,9 @@ import {
   registerHash,
   type VoterRecord,
 } from '../register/csv-import';
+import { logEvent } from '../common/logger';
 import { OtpDelivery } from '../otp/otp-delivery';
+import { passwordResetLink, renderPasswordResetEmail, renderWelcomeEmail } from '../mail/account-emails';
 import { renderVoterMessage, renderVoterSms, VoterNotifier } from '../notify/voter-notifier';
 import { summarizeResults, type ResultsSummary } from '../notify/results-email';
 import { InMemoryStore } from '../store/memory.store';
@@ -87,6 +89,10 @@ export const REMINDER_LEAD_MS = 10 * 60_000;
 export const REMINDER_GRACE_MS = 5 * 60_000;
 const OTP_TTL_MS = 10 * 60_000;
 const OTP_RESEND_COOLDOWN_MS = 60_000;
+/** How long a password-reset link works: a new account's welcome link vs. a "forgot password" request. */
+export const WELCOME_LINK_TTL_MS = 72 * 3_600_000;
+export const RESET_LINK_TTL_MS = 60 * 60_000;
+const RESET_REQUESTS_PER_HOUR = 3;
 
 /**
  * Platform workflows. All persistence goes through PlatformStore -
@@ -150,7 +156,86 @@ export class PlatformService {
       passwordHash: hashPassword(password), totpSecret: null, mfaEnrolled: false,
     });
     await this.log(organizationId, user.id, 'user.create', `user:${user.id}`, 'success');
+    // The welcome email must never hold up or break account creation: send it in the background.
+    void this.sendWelcomeEmail(user.id).catch((err) => logEvent('warn', 'account.welcome_failed', {
+      error: err instanceof Error ? err.message.slice(0, 200) : 'unknown',
+    }));
     return { id: user.id, organizationId, email, displayName, mfaEnrolled: false };
+  }
+
+  /** Mint a one-time password-reset link for a user (replacing any earlier one) and return it. */
+  private async issuePasswordReset(userId: string, ttlMs: number): Promise<string> {
+    const token = randomBytes(32).toString('base64url');
+    await this.store.savePasswordReset(userId, hashToken(token), Date.now() + ttlMs);
+    return passwordResetLink(token);
+  }
+
+  /**
+   * Welcome email for a new account: who they are, where to sign in, and a one-time link to choose their
+   * own password. The password the administrator typed is never emailed.
+   */
+  async sendWelcomeEmail(userId: string): Promise<'email' | 'sms' | 'dev'> {
+    const user = await this.store.findUser(userId);
+    if (!user) throw new Error('NOT_FOUND: user');
+    const org = user.organizationId ? await this.store.getOrganization(user.organizationId) : null;
+    const resetLink = await this.issuePasswordReset(user.id, WELCOME_LINK_TTL_MS);
+    const mail = renderWelcomeEmail({
+      displayName: user.displayName, email: user.email, organizationName: org?.name ?? null,
+      resetLink, ttlMs: WELCOME_LINK_TTL_MS,
+    });
+    try {
+      const channel = await this.voterNotifier.send({ email: user.email, subject: mail.subject, text: mail.text, sms: '' });
+      await this.log(user.organizationId, user.id, 'user.welcomeEmail', `user:${user.id}`, `sent:${channel}`);
+      return channel;
+    } catch (err) {
+      await this.log(user.organizationId, user.id, 'user.welcomeEmail', `user:${user.id}`, 'failed');
+      throw err;
+    }
+  }
+
+  /**
+   * "Forgot password": email a one-time reset link if the address belongs to an account. The answer is the
+   * same either way, so this cannot be used to find out who has an account.
+   */
+  async requestPasswordReset(email: string): Promise<{ sent: true; devLink?: string }> {
+    const address = String(email ?? '').trim();
+    if (!EMAIL_RE.test(address)) throw new Error('INVALID_INPUT: enter a valid email address');
+    const key = `reset:${address.toLowerCase()}`;
+    const now = Date.now();
+    const recent = (otpRequestLog.get(key) ?? []).filter((t) => now - t < 3_600_000);
+    if (recent.length >= RESET_REQUESTS_PER_HOUR) throw new Error('RATE_LIMITED: too many reset requests; wait before trying again');
+    recent.push(now);
+    otpRequestLog.set(key, recent);
+
+    const user = await this.store.findUserByEmail(address);
+    if (!user) return { sent: true };
+    const resetLink = await this.issuePasswordReset(user.id, RESET_LINK_TTL_MS);
+    const mail = renderPasswordResetEmail({ displayName: user.displayName, resetLink, ttlMs: RESET_LINK_TTL_MS });
+    try {
+      const channel = await this.voterNotifier.send({ email: user.email, subject: mail.subject, text: mail.text, sms: '' });
+      await this.log(user.organizationId, user.id, 'auth.passwordResetRequest', `user:${user.id}`, `sent:${channel}`);
+      return channel === 'dev' ? { sent: true, devLink: resetLink } : { sent: true };
+    } catch (err) {
+      // Same reply as success so a delivery problem does not reveal that the account exists.
+      await this.log(user.organizationId, user.id, 'auth.passwordResetRequest', `user:${user.id}`, 'failed');
+      logEvent('warn', 'account.reset_email_failed', { error: err instanceof Error ? err.message.slice(0, 200) : 'unknown' });
+      return { sent: true };
+    }
+  }
+
+  /** Use a reset link: set the new password, end every open session, and clear any sign-in lockout. */
+  async resetPassword(token: string, newPassword: string): Promise<{ reset: true }> {
+    const password = String(newPassword ?? '');
+    if (password.length < 12) throw new Error('WEAK_PASSWORD: password must be at least 12 characters');
+    const userId = await this.store.consumePasswordReset(hashToken(String(token ?? '').trim()));
+    if (!userId) throw new Error('RESET_INVALID: this link is not valid or has expired; ask for a new one');
+    const user = await this.store.findUser(userId);
+    if (!user) throw new Error('RESET_INVALID: this link is not valid or has expired; ask for a new one');
+    await this.store.setUserPassword(user.id, hashPassword(password));
+    await this.store.revokeUserSessions(user.id);
+    loginFailures.delete(user.email.toLowerCase());
+    await this.log(user.organizationId, user.id, 'auth.passwordReset', `user:${user.id}`, 'success');
+    return { reset: true };
   }
 
   /** A user the caller may manage: same organization, never the caller themself. */
