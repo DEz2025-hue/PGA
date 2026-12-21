@@ -1,0 +1,17 @@
+{
+  "name": "pga-tutorial",
+  "private": true,
+  "description": "Records the PGA video tutorial series from the real app. See README.md.",
+  "type": "module",
+  "scripts": {
+    "setup": "playwright install chromium",
+    "record": "node record.mjs",
+    "record:01": "node record.mjs 01",
+    "record:02": "node record.mjs 02",
+    "record:03": "node record.mjs 03",
+    "record:04": "node record.mjs 04"
+  },
+  "dependencies": {
+    "playwright": "^1.49.0"
+  }
+}

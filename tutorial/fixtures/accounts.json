@@ -1,0 +1,7 @@
+{
+  "_note": "Test accounts for the local, in-memory recording stack only. They never exist on a real deployment.",
+  "platformAdmin": { "email": "platform.admin@example.org", "displayName": "Platform Admin", "password": "tutorial-platform-pass-2027" },
+  "owner": { "email": "grace.harris@example.org", "displayName": "Grace Harris", "password": "tutorial-owner-pass-2027" },
+  "auditor1": { "email": "samuel.cooper@example.org", "displayName": "Samuel Cooper", "password": "tutorial-auditor-pass-2027" },
+  "auditor2": { "email": "mary.johnson@example.org", "displayName": "Mary Johnson", "password": "tutorial-auditor-pass-2028" }
+}
