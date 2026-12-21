@@ -92,7 +92,7 @@ describe('notification deliveries (Postgres)', () => {
     expect([after.sent, after.failed]).toEqual([1, 1]);
     const failed = await svc.listFailedDeliveries(electionId, 'invite');
     expect(failed.map((f) => f.memberId)).toEqual(['Q1']);
-    expect(failed[0].error).toBe('bounced: [email] no such user');
+    expect(failed[0].error).toBe('bounced: no such user');
     // Already failed, and an unknown address: nothing more changes.
     expect(await svc.recordBounces([{ email: 'ann@mixed.test', reason: 'x' }, { email: 'nobody@x.test', reason: 'x' }])).toBe(0);
   });

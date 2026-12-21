@@ -80,6 +80,7 @@ describe('bounce webhook', () => {
     const failed = await svc.listFailedDeliveries(electionId, 'invite');
     expect(failed.map((f) => f.memberId)).toEqual(['B2']);
     expect(failed[0].error).toMatch(/^bounced: /);
+    expect(failed[0].error).toBe('bounced: no such mailbox');
     expect(failed[0].error).not.toContain('@');
 
     // A second report for the same address changes nothing (already failed).

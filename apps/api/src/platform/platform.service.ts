@@ -93,6 +93,16 @@ const OTP_RESEND_COOLDOWN_MS = 60_000;
 /** A bounce is matched to sends made in this window before it arrived. */
 const BOUNCE_WINDOW_MS = 7 * 24 * 60 * 60_000;
 
+/** A provider's reason with any email address removed and the leftover punctuation tidied. */
+function cleanReason(raw: string): string {
+  return raw
+    .replace(/<?[^\s<>]+@[^\s<>]+>?/g, '')
+    .replace(/\s+([:;,])/g, '$1')
+    .replace(/\s+/g, ' ')
+    .replace(/^[\s:;,.-]+|[\s:;,-]+$/g, '')
+    .slice(0, 160);
+}
+
 function countBy<T>(items: T[], key: (t: T) => string): Map<string, number> {
   const out = new Map<string, number>();
   for (const i of items) out.set(key(i), (out.get(key(i)) ?? 0) + 1);
@@ -926,8 +936,7 @@ export class PlatformService {
   private delivery(batch: NotificationBatch, voterRecordId: string, status: 'sent' | 'failed', err: unknown): NotificationDelivery {
     // Keep the reason short and free of addresses so the record stays safe to show.
     const raw = err instanceof Error ? err.message : err ? String(err) : '';
-    const error = status === 'sent' ? null
-      : (raw.replace(/\S+@\S+/g, '[email]').replace(/\s+/g, ' ').trim().slice(0, 160) || 'delivery failed');
+    const error = status === 'sent' ? null : (cleanReason(raw) || 'delivery failed');
     return {
       batchId: batch.id, electionId: batch.electionId, voterRecordId, kind: batch.kind,
       status, error, createdAt: new Date().toISOString(),
@@ -943,7 +952,8 @@ export class PlatformService {
     const since = new Date(Date.now() - BOUNCE_WINDOW_MS).toISOString();
     let changed = 0;
     for (const event of events) {
-      const reason = ('bounced: ' + event.reason.replace(/\S+@\S+/g, '[email]').replace(/\s+/g, ' ').trim()).slice(0, 160);
+      const detail = cleanReason(event.reason);
+      const reason = detail ? `bounced: ${detail}` : 'bounced';
       const touched = await this.store.markDeliveriesBounced(event.email.toLowerCase(), reason, since);
       changed += touched.length;
       for (const [electionId, count] of countBy(touched, (t) => t.electionId)) {

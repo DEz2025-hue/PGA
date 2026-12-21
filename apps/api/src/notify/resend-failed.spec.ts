@@ -65,7 +65,7 @@ describe('failed delivery tracking and resend', () => {
     expect(done.failed).toBe(2);
     const failed = await svc.listFailedDeliveries(electionId, 'invite');
     expect(failed.map((f) => f.memberId).sort()).toEqual(['R002', 'R003']);
-    expect(failed[0].error).toContain('mailbox does not exist');
+    expect(failed[0].error).toBe('Provider rejected mailbox does not exist');
     expect(failed.every((f) => !/@/.test(f.error ?? ''))).toBe(true);
   });
 
