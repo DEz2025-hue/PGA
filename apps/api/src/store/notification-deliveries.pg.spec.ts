@@ -70,4 +70,30 @@ describe('notification deliveries (Postgres)', () => {
     expect(await svc.listFailedDeliveries(electionId, 'invite')).toEqual([]);
     expect((await store.listNotificationDeliveries(electionId, 'invite')).length).toBe(3); // 2 + 1 retry
   });
+
+  it('turns a provider bounce into a failed delivery (case-insensitive address, recent sends only)', async () => {
+    const orgId = (await svc.createOrganization(null, 'Org B', 'pg-bounce')).id;
+    const adminId = (await svc.createUser(orgId, 'admin@pg-bounce.test', 'Admin', 'initial-password-1')).id;
+    const electionId = (await svc.createElection(adminId, orgId, {
+      name: 'E', votingOpensAt: future(60), votingClosesAt: future(120),
+    })).id;
+    await svc.assignRole(adminId, orgId, adminId, 'organization_owner', electionId);
+    const pos = await svc.addPosition(adminId, electionId, 'Director', 1, 1);
+    await svc.addCandidate(adminId, electionId, pos.id, 'A');
+    await svc.transition(adminId, electionId, 'CONFIGURED');
+    await svc.transition(adminId, electionId, 'REGISTRATION');
+    await svc.importRegister(adminId, electionId,
+      ['memberId,fullName,email,phone', 'Q1,Ann,Ann@Mixed.test,', 'Q2,Bo,bo@fine.test,'].join('\n'));
+    const batch = await finished(electionId, (await svc.notifyVoters(adminId, electionId, 'invite')).id);
+    expect(batch.sent).toBe(2);
+
+    expect(await svc.recordBounces([{ email: 'ANN@mixed.test', reason: 'ann@mixed.test no such user' }])).toBe(1);
+    const after = (await store.listNotificationBatches(electionId))[0];
+    expect([after.sent, after.failed]).toEqual([1, 1]);
+    const failed = await svc.listFailedDeliveries(electionId, 'invite');
+    expect(failed.map((f) => f.memberId)).toEqual(['Q1']);
+    expect(failed[0].error).toBe('bounced: [email] no such user');
+    // Already failed, and an unknown address: nothing more changes.
+    expect(await svc.recordBounces([{ email: 'ann@mixed.test', reason: 'x' }, { email: 'nobody@x.test', reason: 'x' }])).toBe(0);
+  });
 });

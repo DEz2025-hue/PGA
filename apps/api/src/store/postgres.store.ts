@@ -584,6 +584,16 @@ export class PostgresStore implements PlatformStore {
     }
   }
 
+  async markDeliveriesBounced(email: string, reason: string, since: string): Promise<Array<{ batchId: string; electionId: string }>> {
+    const nd = schema.notificationDeliveries;
+    return this.database.update(nd).set({ status: 'failed', error: reason }).where(and(
+      eq(nd.status, 'sent'),
+      gte(nd.createdAt, new Date(since)),
+      inArray(nd.voterRecordId, this.database.select({ id: schema.voterRecords.id }).from(schema.voterRecords)
+        .where(sql`lower(${schema.voterRecords.email}) = ${email}`)),
+    )).returning({ batchId: nd.batchId, electionId: nd.electionId });
+  }
+
   async listNotificationDeliveries(electionId: string, kind: NotificationBatch['kind']): Promise<NotificationDelivery[]> {
     const rows = await this.database.select().from(schema.notificationDeliveries)
       .where(and(

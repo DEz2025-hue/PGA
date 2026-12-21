@@ -317,6 +317,11 @@ export interface PlatformStore {
   findNotificationBatch(electionId: string, kind: NotificationKind): Promise<NotificationBatch | null>;
   /** Upsert per-voter delivery results (one row per batch and voter). */
   recordNotificationDeliveries(rows: NotificationDelivery[]): Promise<void>;
+  /**
+   * A provider reported this address bounced: flip its recent 'sent' deliveries to failed.
+   * Returns the batches touched so their counters can follow.
+   */
+  markDeliveriesBounced(email: string, reason: string, since: string): Promise<Array<{ batchId: string; electionId: string }>>;
   /** Every delivery recorded for an election and kind, oldest first. */
   listNotificationDeliveries(electionId: string, kind: NotificationKind): Promise<NotificationDelivery[]>;
 

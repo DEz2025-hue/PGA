@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
 import { APP_INTERCEPTOR } from '@nestjs/core';
 import { HealthController } from './health/health.controller';
-import { AuthController, PlatformController } from './platform/platform.controller';
+import { AuthController, PlatformController, WebhooksController } from './platform/platform.controller';
 import { PlatformAdminController } from './platform/platform-admin.controller';
 import { PlatformService } from './platform/platform.service';
 import { InMemoryStore } from './store/memory.store';
@@ -27,7 +27,7 @@ function createStore(): PlatformStore {
 }
 
 @Module({
-  controllers: [HealthController, PlatformController, PlatformAdminController, AuthController],
+  controllers: [HealthController, PlatformController, PlatformAdminController, AuthController, WebhooksController],
   providers: [
     { provide: PLATFORM_STORE, useFactory: createStore },
     {

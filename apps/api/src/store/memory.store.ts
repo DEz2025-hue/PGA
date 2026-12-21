@@ -352,6 +352,18 @@ export class InMemoryStore implements PlatformStore {
     }
   }
 
+  async markDeliveriesBounced(email: string, reason: string, since: string): Promise<Array<{ batchId: string; electionId: string }>> {
+    const ids = new Set(this.voters.filter((v) => v.email?.toLowerCase() === email).map((v) => v.id));
+    const touched: Array<{ batchId: string; electionId: string }> = [];
+    for (const d of this.notificationDeliveries) {
+      if (d.status === 'sent' && ids.has(d.voterRecordId) && d.createdAt >= since) {
+        d.status = 'failed'; d.error = reason;
+        touched.push({ batchId: d.batchId, electionId: d.electionId });
+      }
+    }
+    return touched;
+  }
+
   async listNotificationDeliveries(electionId: string, kind: NotificationBatch['kind']): Promise<NotificationDelivery[]> {
     return this.notificationDeliveries.filter((d) => d.electionId === electionId && d.kind === kind)
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt));

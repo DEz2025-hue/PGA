@@ -6,6 +6,7 @@ import {
   Delete,
   ForbiddenException,
   Get,
+  NotFoundException,
   Param,
   Patch,
   Post,
@@ -28,6 +29,7 @@ import {
 } from '../auth/session.guard';
 import { UseGuards } from '@nestjs/common';
 import { logEvent } from '../common/logger';
+import { isEmailProvider, parseBounceEvents, webhookTokenValid } from '../mail/bounce-events';
 
 export function guard<T>(fn: () => T | Promise<T>): Promise<T> {
   return Promise.resolve()
@@ -511,5 +513,26 @@ export class AuthController {
     const token = typeof header === 'string' && header.startsWith('Bearer ') ? header.slice(7).trim() : '';
     if (token) return guard(() => this.platform.logout(token));
     return { ok: true };
+  }
+}
+
+/**
+ * Bounce reports from the email provider. Set the provider's webhook to
+ *   https://<api>/webhooks/email/<brevo|resend|sendgrid>?token=<EMAIL_WEBHOOK_SECRET>
+ * Off (404) until EMAIL_WEBHOOK_SECRET is set; a wrong token is refused.
+ */
+@Controller('webhooks')
+export class WebhooksController {
+  constructor(private readonly platform: PlatformService) {}
+
+  @Public()
+  @Post('email/:provider')
+  async emailEvents(@Param('provider') provider: string, @Query('token') token: unknown, @Body() body: unknown) {
+    const secret = process.env.EMAIL_WEBHOOK_SECRET;
+    if (!secret) throw new NotFoundException();
+    if (!webhookTokenValid(token, secret) || !isEmailProvider(provider)) throw new ForbiddenException();
+    const events = parseBounceEvents(provider, body);
+    const changed = events.length ? await this.platform.recordBounces(events) : 0;
+    return { received: events.length, updated: changed };
   }
 }

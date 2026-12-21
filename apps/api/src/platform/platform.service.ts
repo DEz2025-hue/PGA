@@ -90,6 +90,14 @@ export const REMINDER_LEAD_MS = 10 * 60_000;
 export const REMINDER_GRACE_MS = 5 * 60_000;
 const OTP_TTL_MS = 10 * 60_000;
 const OTP_RESEND_COOLDOWN_MS = 60_000;
+/** A bounce is matched to sends made in this window before it arrived. */
+const BOUNCE_WINDOW_MS = 7 * 24 * 60 * 60_000;
+
+function countBy<T>(items: T[], key: (t: T) => string): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const i of items) out.set(key(i), (out.get(key(i)) ?? 0) + 1);
+  return out;
+}
 /** How long a password-reset link works: a new account's welcome link vs. a "forgot password" request. */
 export const WELCOME_LINK_TTL_MS = 72 * 3_600_000;
 export const RESET_LINK_TTL_MS = 60 * 60_000;
@@ -924,6 +932,32 @@ export class PlatformService {
       batchId: batch.id, electionId: batch.electionId, voterRecordId, kind: batch.kind,
       status, error, createdAt: new Date().toISOString(),
     };
+  }
+
+  /**
+   * The email provider reported bounces. Mark that address's recent sends as failed
+   * (so it appears in the failed list and can be resent after the address is fixed)
+   * and move the batch counters with it. Returns how many deliveries changed.
+   */
+  async recordBounces(events: Array<{ email: string; reason: string }>): Promise<number> {
+    const since = new Date(Date.now() - BOUNCE_WINDOW_MS).toISOString();
+    let changed = 0;
+    for (const event of events) {
+      const reason = ('bounced: ' + event.reason.replace(/\S+@\S+/g, '[email]').replace(/\s+/g, ' ').trim()).slice(0, 160);
+      const touched = await this.store.markDeliveriesBounced(event.email.toLowerCase(), reason, since);
+      changed += touched.length;
+      for (const [electionId, count] of countBy(touched, (t) => t.electionId)) {
+        const perBatch = countBy(touched.filter((t) => t.electionId === electionId), (t) => t.batchId);
+        const batches = await this.store.listNotificationBatches(electionId);
+        for (const [batchId, n] of perBatch) {
+          const b = batches.find((x) => x.id === batchId);
+          if (b) await this.store.updateNotificationBatch(b.id, { sent: Math.max(0, b.sent - n), failed: b.failed + n });
+        }
+        const org = batches[0]?.organizationId;
+        if (org) await this.log(org, null, 'notify.bounced', `election:${electionId}`, `success:count=${count}`);
+      }
+    }
+    return changed;
   }
 
   /** Voters whose most recent attempt of this kind failed and who are still due the message. */
