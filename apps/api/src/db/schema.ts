@@ -403,6 +403,24 @@ export const notificationBatches = adminSchema.table('notification_batches', {
   index('notification_batches_election').on(t.electionId),
 ]);
 
+// One row per voter per batch: whether the message was handed to the email/SMS
+// provider. Lets an admin see who a send failed for and resend only to them.
+// voter_record_id has no FK so the register can change without blocking history.
+export const notificationDeliveries = adminSchema.table('notification_deliveries', {
+  batchId: uuid('batch_id')
+    .notNull()
+    .references(() => notificationBatches.id, { onDelete: 'cascade' }),
+  electionId: uuid('election_id').notNull(),
+  voterRecordId: uuid('voter_record_id').notNull(),
+  kind: text('kind', { enum: ['invite', 'reminder_open', 'reminder_close', 'results'] }).notNull(),
+  status: text('status', { enum: ['sent', 'failed'] }).notNull(),
+  error: text('error'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.batchId, t.voterRecordId] }),
+  index('notification_deliveries_election_kind').on(t.electionId, t.kind),
+]);
+
 // Recorded consent of people who must sign off on a step before it can run:
 // 'tally' = owner authorization and auditor approvals for a count/recount,
 // 'certify' = the auditor second approver for certification. Consumed (deleted)

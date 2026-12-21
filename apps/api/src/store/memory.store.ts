@@ -21,6 +21,7 @@ import {
   type FraudSignalFilter,
   type NewFraudBlock,
   type NotificationBatch,
+  type NotificationDelivery,
   type LoginChallenge,
   type OtpChallenge,
   type OtpVerifyResult,
@@ -339,6 +340,21 @@ export class InMemoryStore implements PlatformStore {
   async findNotificationBatch(electionId: string, kind: NotificationBatch['kind']): Promise<NotificationBatch | null> {
     return this.notificationBatches.filter((b) => b.electionId === electionId && b.kind === kind)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] ?? null;
+  }
+
+  readonly notificationDeliveries: NotificationDelivery[] = [];
+
+  async recordNotificationDeliveries(rows: NotificationDelivery[]): Promise<void> {
+    for (const row of rows) {
+      const i = this.notificationDeliveries.findIndex(
+        (d) => d.batchId === row.batchId && d.voterRecordId === row.voterRecordId);
+      if (i >= 0) this.notificationDeliveries[i] = row; else this.notificationDeliveries.push(row);
+    }
+  }
+
+  async listNotificationDeliveries(electionId: string, kind: NotificationBatch['kind']): Promise<NotificationDelivery[]> {
+    return this.notificationDeliveries.filter((d) => d.electionId === electionId && d.kind === kind)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   }
 
   async upsertOtpChallenge(challenge: OtpChallenge & { key: string }): Promise<void> {

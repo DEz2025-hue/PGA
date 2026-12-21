@@ -259,6 +259,20 @@ export class PlatformController {
     return guard(() => this.platform.notifyVoters(actor(req), id, kind));
   }
 
+  @Post('elections/:id/notify/resend-failed')
+  @RequireCapability('register.manage')
+  resendFailed(@Req() req: { principal?: Principal }, @Param('id') id: string, @Body() body: { kind?: string }) {
+    const kind = body?.kind === 'reminder_open' || body?.kind === 'reminder_close' || body?.kind === 'results' ? body.kind : 'invite';
+    return guard(() => this.platform.resendFailed(actor(req), id, kind));
+  }
+
+  @Get('elections/:id/notifications/failed')
+  @RequireCapability('register.manage')
+  listFailedDeliveries(@Param('id') id: string, @Query('kind') kind?: string) {
+    const k = kind === 'reminder_open' || kind === 'reminder_close' || kind === 'results' ? kind : 'invite';
+    return guard(() => this.platform.listFailedDeliveries(id, k));
+  }
+
   @Get('elections/:id/notifications')
   @RequireCapability('register.manage', 'participation.viewAggregate', 'audit.read')
   listNotifications(@Param('id') id: string) {

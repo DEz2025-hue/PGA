@@ -120,6 +120,13 @@
       "when": 1797861446279,
       "tag": "0016_password_resets",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797869175720,
+      "tag": "0017_notification_deliveries",
+      "breakpoints": true
     }
   ]
 }

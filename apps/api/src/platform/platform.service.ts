@@ -48,6 +48,7 @@ import type {
   ElectionApproval,
   Entitlement,
   NotificationBatch,
+  NotificationDelivery,
   NotificationKind,
   Organization,
   PlatformStore,
@@ -868,14 +869,17 @@ export class PlatformService {
     return batch;
   }
 
-  private async runNotificationBatch(batch: NotificationBatch, election: Election, org: Organization): Promise<void> {
+  private async runNotificationBatch(
+    batch: NotificationBatch, election: Election, org: Organization, only?: Set<string>,
+  ): Promise<void> {
     await this.store.updateNotificationBatch(batch.id, { status: 'running' });
-    const voters = await this.recipientsFor(election.id, batch.kind);
+    const voters = (await this.recipientsFor(election.id, batch.kind)).filter((v) => !only || only.has(v.id));
     // Same summary for every recipient, so build it once.
     const resultsSummary = batch.kind === 'results' ? await this.resultsSummary(election.id) : null;
     let sent = 0, failed = 0, skipped = 0;
     const CONCURRENCY = 8;
     for (let i = 0; i < voters.length; i += CONCURRENCY) {
+      const results: NotificationDelivery[] = [];
       await Promise.all(voters.slice(i, i + CONCURRENCY).map(async (voter) => {
         // Reachable by email or SMS; only voters with neither are skipped.
         if (!voter.email && !voter.phone) { skipped += 1; return; }
@@ -892,8 +896,14 @@ export class PlatformService {
             subject, text, sms: renderVoterSms(batch.kind, ctx),
           });
           sent += 1;
-        } catch { failed += 1; }
+          results.push(this.delivery(batch, voter.id, 'sent', null));
+        } catch (err) {
+          failed += 1;
+          results.push(this.delivery(batch, voter.id, 'failed', err));
+        }
       }));
+      // Best effort: a bookkeeping error must never stop the rest of the send.
+      await this.store.recordNotificationDeliveries(results).catch(() => undefined);
       await this.store.updateNotificationBatch(batch.id, { sent, failed, skipped });
     }
     const reachable = voters.filter((v) => v.email || v.phone).length;
@@ -903,6 +913,68 @@ export class PlatformService {
     });
     await this.log(election.organizationId, null, 'notify.complete', `election:${election.id}`,
       `success:${batch.kind},sent=${sent},failed=${failed},skipped=${skipped}`);
+  }
+
+  private delivery(batch: NotificationBatch, voterRecordId: string, status: 'sent' | 'failed', err: unknown): NotificationDelivery {
+    // Keep the reason short and free of addresses so the record stays safe to show.
+    const raw = err instanceof Error ? err.message : err ? String(err) : '';
+    const error = status === 'sent' ? null
+      : (raw.replace(/\S+@\S+/g, '[email]').replace(/\s+/g, ' ').trim().slice(0, 160) || 'delivery failed');
+    return {
+      batchId: batch.id, electionId: batch.electionId, voterRecordId, kind: batch.kind,
+      status, error, createdAt: new Date().toISOString(),
+    };
+  }
+
+  /** Voters whose most recent attempt of this kind failed and who are still due the message. */
+  private async failedRecipients(electionId: string, kind: NotificationKind): Promise<Array<{ voter: VoterRecord; error: string | null }>> {
+    const latest = new Map<string, NotificationDelivery>();
+    for (const d of await this.store.listNotificationDeliveries(electionId, kind)) latest.set(d.voterRecordId, d);
+    const due = new Map((await this.recipientsFor(electionId, kind)).map((v) => [v.id, v]));
+    const out: Array<{ voter: VoterRecord; error: string | null }> = [];
+    for (const d of latest.values()) {
+      const voter = due.get(d.voterRecordId);
+      if (d.status === 'failed' && voter && (voter.email || voter.phone)) out.push({ voter, error: d.error });
+    }
+    return out;
+  }
+
+  /** Who a send failed for (latest attempt only), so an admin can see and fix them. */
+  async listFailedDeliveries(electionId: string, kind: NotificationKind = 'invite') {
+    await this.electionOrThrow(electionId);
+    const failed = await this.failedRecipients(electionId, kind);
+    return failed.map(({ voter, error }) => ({
+      voterRecordId: voter.id, memberId: voter.memberId, fullName: voter.fullName,
+      email: voter.email || null, phone: voter.phone || null, error,
+    }));
+  }
+
+  /** Send again, only to voters whose latest attempt of this kind failed. */
+  async resendFailed(actorId: string, electionId: string, kind: NotificationKind = 'invite'): Promise<NotificationBatch> {
+    const election = await this.electionOrThrow(electionId);
+    if (kind === 'results' && !['PUBLISHED', 'ARCHIVED'].includes(election.state)) {
+      throw new Error(`INVALID_STATE: results can be emailed only after they are published, current ${election.state}`);
+    }
+    const open = (await this.store.listNotificationBatches(electionId))
+      .some((b) => b.kind === kind && (b.status === 'queued' || b.status === 'running'));
+    if (open) throw new Error(`NOTIFICATION_RUNNING: a ${kind} send is still in progress for this election`);
+    const org = await this.store.getOrganization(election.organizationId);
+    if (!org) throw new Error('NOT_FOUND: organization');
+    const failed = await this.failedRecipients(electionId, kind);
+    if (failed.length === 0) throw new Error('NOTHING_TO_RESEND: no failed deliveries for this election');
+    const batch: NotificationBatch = {
+      id: randomUUID(), electionId, organizationId: election.organizationId, kind,
+      status: 'queued', total: failed.length, sent: 0, failed: 0, skipped: 0,
+      createdAt: new Date().toISOString(), completedAt: null,
+    };
+    await this.store.insertNotificationBatch(batch);
+    await this.log(election.organizationId, actorId, 'notify.resend', `election:${electionId}`, `success:${kind},total=${failed.length}`);
+    const only = new Set(failed.map((f) => f.voter.id));
+    void this.runNotificationBatch(batch, election, org, only).catch(async (err) => {
+      await this.store.updateNotificationBatch(batch.id, { status: 'failed', completedAt: new Date().toISOString() });
+      await this.log(election.organizationId, actorId, 'notify.failed', `election:${electionId}`, `error:${err instanceof Error ? err.message : 'unknown'}`);
+    });
+    return batch;
   }
 
   /** Called by the reminder scheduler: queue open/close reminders when due. */

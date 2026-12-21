@@ -116,6 +116,7 @@ interface Report {
 interface AuditRecord { organizationId: string | null; actorId: string | null; action: string; scope: string; outcome: string; createdAt: string; hash: string }
 interface ElectionSummary { id: string; name: string; state: string; votingOpensAt: string | null; votingClosesAt: string | null }
 interface AuditResponse { verified: boolean; records: AuditRecord[] }
+interface FailedDelivery { voterRecordId: string; memberId: string; fullName: string; email: string | null; phone: string | null; error: string | null }
 interface NotificationBatch { id: string; kind: string; status: string; total: number; sent: number; failed: number; skipped: number; createdAt: string; completedAt: string | null }
 interface FraudEventRow { electionId: string | null; rule: string; score: number; action: string; reasons: string[]; signalKind: string | null; signalHash: string | null; refHash: string | null; createdAt: string }
 interface FraudBlockRow { id: string; kind: string; signalHash: string; electionId: string | null; rule: string; reason: string; score: number; expiresAt: string; createdAt: string; liftedAt: string | null; liftedBy: string | null }
@@ -242,6 +243,7 @@ export default function AdminPage() {
   const [dragOver, setDragOver] = useState(false);
   const [importResult, setImportResult] = useState<{ eligible: number; duplicates: number; errors: { line: number; message: string }[] } | null>(null);
   const [notifyBatches, setNotifyBatches] = useState<NotificationBatch[]>([]);
+  const [failedInvites, setFailedInvites] = useState<FailedDelivery[]>([]);
   const [copiedLink, setCopiedLink] = useState(false);
   const [editVoter, setEditVoter] = useState<VoterRow | null>(null);
   const [publishOpen, setPublishOpen] = useState(false);
@@ -474,6 +476,15 @@ export default function AdminPage() {
     if (!electionId) { setNotifyBatches([]); return; }
     const list = await get(`/elections/${electionId}/notifications`) as unknown as NotificationBatch[];
     setNotifyBatches(Array.isArray(list) ? list : []);
+    if (cap('register.manage')) {
+      const failed = await get(`/elections/${electionId}/notifications/failed?kind=invite`).catch(() => []) as unknown as FailedDelivery[];
+      setFailedInvites(Array.isArray(failed) ? failed : []);
+    } else setFailedInvites([]);
+  }
+
+  async function doResendFailed() {
+    await call(`/elections/${electionId}/notify/resend-failed`, { kind: 'invite' });
+    await refreshNotifications();
   }
 
   async function doNotify() {
@@ -1347,6 +1358,30 @@ export default function AdminPage() {
                           </tr>
                         ))}
                       </Table>
+                    )}
+                    {failedInvites.length > 0 && (
+                      <div style={{ marginTop: 12 }}>
+                        <p className="small"><strong>{failedInvites.length}</strong> voter{failedInvites.length === 1 ? '' : 's'} did not receive their invitation. Check the addresses below, correct them in the register if needed, then send again to only these voters.</p>
+                        <Table head={['Member ID', 'Name', 'Email', 'Reason']}>
+                          {failedInvites.slice(0, 8).map((f) => (
+                            <tr key={f.voterRecordId}>
+                              <td className="small">{f.memberId}</td>
+                              <td className="small">{f.fullName}</td>
+                              <td className="small">{f.email ?? f.phone ?? '-'}</td>
+                              <td className="small muted">{f.error ?? 'Could not be delivered'}</td>
+                            </tr>
+                          ))}
+                        </Table>
+                        {failedInvites.length > 8 && <p className="small muted">and {failedInvites.length - 8} more.</p>}
+                        <div className="form-actions">
+                          <Button variant="primary" size="sm" disabled={!electionId || !cap('register.manage')}
+                            onClick={() => setConfirm({
+                              title: 'Send again to failed voters',
+                              message: `Send the invitation again to the ${failedInvites.length} voter${failedInvites.length === 1 ? '' : 's'} listed? Voters who already received theirs are not contacted.`,
+                              action: () => void act('Resend failed invitations', doResendFailed),
+                            })}>Send again to {failedInvites.length} failed</Button>
+                        </div>
+                      </div>
                     )}
                     {notifyBatches.length === 0 && <p className="small muted">No invitations sent yet. Reminders are sent automatically 10 minutes before voting opens and closes, to voters who have not voted yet (the opening reminder needs the register to be frozen).</p>}
                   </div>

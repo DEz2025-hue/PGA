@@ -24,6 +24,7 @@ import {
   type FraudSignalFilter,
   type NewFraudBlock,
   type NotificationBatch,
+  type NotificationDelivery,
   type LoginChallenge,
   type OtpChallenge,
   type OtpVerifyResult,
@@ -569,6 +570,32 @@ export class PostgresStore implements PlatformStore {
       .orderBy(desc(schema.notificationBatches.createdAt))
       .limit(1);
     return row ? this.mapNotificationBatch(row) : null;
+  }
+
+  async recordNotificationDeliveries(rows: NotificationDelivery[]): Promise<void> {
+    for (const batch of chunks(rows, CHUNK)) {
+      await this.database.insert(schema.notificationDeliveries).values(batch.map((r) => ({
+        batchId: r.batchId, electionId: r.electionId, voterRecordId: r.voterRecordId,
+        kind: r.kind, status: r.status, error: r.error, createdAt: new Date(r.createdAt),
+      }))).onConflictDoUpdate({
+        target: [schema.notificationDeliveries.batchId, schema.notificationDeliveries.voterRecordId],
+        set: { status: sql`excluded.status`, error: sql`excluded.error`, createdAt: sql`excluded.created_at` },
+      });
+    }
+  }
+
+  async listNotificationDeliveries(electionId: string, kind: NotificationBatch['kind']): Promise<NotificationDelivery[]> {
+    const rows = await this.database.select().from(schema.notificationDeliveries)
+      .where(and(
+        eq(schema.notificationDeliveries.electionId, electionId),
+        eq(schema.notificationDeliveries.kind, kind),
+      ))
+      .orderBy(schema.notificationDeliveries.createdAt);
+    return rows.map((r) => ({
+      batchId: r.batchId, electionId: r.electionId, voterRecordId: r.voterRecordId,
+      kind: r.kind as NotificationBatch['kind'], status: r.status as 'sent' | 'failed',
+      error: r.error, createdAt: r.createdAt.toISOString(),
+    }));
   }
 
   // ---- OTP challenges / ballot sessions ----

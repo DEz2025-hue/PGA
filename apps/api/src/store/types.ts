@@ -81,6 +81,12 @@ export interface NotificationBatch {
   createdAt: string; completedAt: string | null;
 }
 
+/** Whether one voter's message in a batch was handed to the provider. */
+export interface NotificationDelivery {
+  batchId: string; electionId: string; voterRecordId: string; kind: NotificationKind;
+  status: 'sent' | 'failed'; error: string | null; createdAt: string;
+}
+
 /** Parameters for the atomic ballot-acceptance critical section (SEC-VOT-02/04/05). */
 export interface AcceptBallotInput {
   electionId: string;
@@ -309,6 +315,10 @@ export interface PlatformStore {
   listNotificationBatches(electionId: string): Promise<NotificationBatch[]>;
   /** Latest batch of a kind for an election (reminder dedupe). */
   findNotificationBatch(electionId: string, kind: NotificationKind): Promise<NotificationBatch | null>;
+  /** Upsert per-voter delivery results (one row per batch and voter). */
+  recordNotificationDeliveries(rows: NotificationDelivery[]): Promise<void>;
+  /** Every delivery recorded for an election and kind, oldest first. */
+  listNotificationDeliveries(electionId: string, kind: NotificationKind): Promise<NotificationDelivery[]>;
 
   // ---- audit (hash-chained, append-only) ----
   appendAudit(entry: AuditEntryInput): Promise<void>;

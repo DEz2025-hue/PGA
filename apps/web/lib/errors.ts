@@ -233,6 +233,10 @@ export function toFriendly(raw: string, status = 0): FriendlyError {
       return make(code, raw, 'guidance', 'Please check your choices', "Something in your selections isn't valid for this ballot.", 'Go back and review each position.');
     case 'RESULTS_RESTRICTED':
       return make(code, raw, 'guidance', 'Results are hidden for now', 'Results stay private until they are published.');
+    case 'NOTHING_TO_RESEND':
+      return make(code, raw, 'guidance', 'Nothing to send again', 'Every voter who could be reached has already received this message.');
+    case 'NOTIFICATION_RUNNING':
+      return make(code, raw, 'guidance', 'A send is still running', 'Wait for the current send to finish, then try again.');
     case 'NOTIFICATION_EXISTS':
       return make(code, raw, 'guidance', 'Already sent', /results/i.test(detail) ? 'The results have already been emailed for this election.' : 'That reminder has already gone out for this election.');
 
